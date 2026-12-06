@@ -1,0 +1,291 @@
+diff --git a/Ars Venefici/Framework/Events/TouchSpellControls.cs b/Ars Venefici/Framework/Events/TouchSpellControls.cs
+new file mode 100644
+index 0000000..4c63cee
+--- /dev/null
++++ b/Ars Venefici/Framework/Events/TouchSpellControls.cs
+@@ -0,0 +1,159 @@
++using ArsVenefici.Framework.FarmerPlayer;
++using ArsVenefici.Framework.Util;
++using Microsoft.Xna.Framework;
++using Microsoft.Xna.Framework.Input.Touch;
++using StardewModdingAPI;
++using StardewModdingAPI.Events;
++using StardewValley;
++
++namespace ArsVenefici.Framework.Events
++{
++    internal sealed class TouchSpellControls(ModEntry mod)
++    {
++        private static readonly string[] Labels = ["Book", "< Spell", "Spell >", "< Shape", "Shape >", "Altar", "Aim"];
++        private const int ButtonWidth = 86;
++        private const int ButtonHeight = 44;
++        private const int Gap = 4;
++        private int? finger;
++        private int pressedButton;
++        private Vector2 pressPosition;
++        private GameLocation aimingLocation;
++
++        // Read only during a synchronous touch cast by the existing targeting code.
++        internal static Vector2? WorldTarget { get; private set; }
++
++        private bool CanUse =>
++            mod.Config.EnableTouchControls && ModEntry.ManaBarApi != null &&
++            Context.IsWorldReady && Context.IsPlayerFree && Game1.IsHudDrawn &&
++            Game1.activeClickableMenu == null && !Game1.eventUp &&
++            mod.arsVeneficiAPILoader.GetAPI().GetMagicHelper().LearnedWizardy(Game1.player);
++
++        private static Rectangle GetButton(int index)
++        {
++            int stride = ButtonWidth + Gap;
++            int columns = Math.Clamp((Game1.uiViewport.Width - 24) / stride, 1, Labels.Length);
++            int row = index / columns;
++            int buttonsInRow = Math.Min(columns, Labels.Length - row * columns);
++            int x = (Game1.uiViewport.Width - (buttonsInRow * stride - Gap)) / 2;
++            return new Rectangle(x + (index % columns) * stride, 24 + row * (ButtonHeight + Gap), ButtonWidth, ButtonHeight);
++        }
++
++        private static int HitTest(Point point)
++        {
++            for (int i = 0; i < Labels.Length; i++)
++                if (GetButton(i).Contains(point))
++                    return i;
++            return -1;
++        }
++
++        internal void Draw(object sender, RenderedHudEventArgs e)
++        {
++            if (!CanUse || GetButton(0).X < 0)
++                return;
++
++            for (int index = 0; index < Labels.Length; index++)
++            {
++                Rectangle bounds = GetButton(index);
++                bool aiming = index == Labels.Length - 1 && aimingLocation != null;
++                string label = aiming ? "Cancel" : Labels[index];
++                e.SpriteBatch.Draw(Game1.staminaRect, bounds, aiming ? Color.DarkBlue : Color.Black * 0.8f);
++                Vector2 size = Game1.smallFont.MeasureString(label);
++                e.SpriteBatch.DrawString(Game1.smallFont, label, bounds.Center.ToVector2() - size / 2f, Color.White);
++            }
++        }
++
++        internal void Update(object sender, UpdateTickedEventArgs e)
++        {
++            if (!CanUse || GetButton(0).X < 0)
++            {
++                finger = null;
++                aimingLocation = null;
++                return;
++            }
++
++            if (aimingLocation != Game1.currentLocation)
++                aimingLocation = null;
++
++            var touches = Game1.input.GetTouchState;
++            if (touches.Count != 1)
++            {
++                finger = null;
++                return;
++            }
++
++            TouchLocation touch = touches[0];
++            float scale = Game1.options.uiScale;
++            Point uiPoint = (touch.Position / scale).ToPoint();
++            if (touch.State == TouchLocationState.Pressed)
++            {
++                finger = touch.Id;
++                pressPosition = touch.Position;
++                pressedButton = HitTest(uiPoint);
++            }
++            else if (finger == touch.Id && touch.State == TouchLocationState.Moved &&
++                     Vector2.DistanceSquared(pressPosition, touch.Position) > 24 * 24)
++            {
++                finger = null;
++            }
++            else if (finger == touch.Id && touch.State == TouchLocationState.Released)
++            {
++                finger = null;
++                if (Vector2.DistanceSquared(pressPosition, touch.Position) > 24 * 24 ||
++                    pressedButton != HitTest(uiPoint))
++                    return;
++
++                if (pressedButton >= 0)
++                    Activate(pressedButton);
++                else if (aimingLocation != null)
++                    CastAt(touch.Position);
++            }
++        }
++
++        private void Activate(int button)
++        {
++            var api = mod.arsVeneficiAPILoader.GetAPI();
++            var book = Game1.player.GetSpellBook();
++            switch (button)
++            {
++                case 0:
++                    api.OpenSpellBookGui(mod);
++                    break;
++                case 1:
++                case 2:
++                    book.SetCurrentSpellIndex(mod.buttonEvents.ValidateSpellIndex(
++                        book.GetCurrentSpellIndex() + (button == 1 ? -1 : 1)));
++                    book.TurnToSpell();
++                    book.SaveSpellBook(mod);
++                    break;
++                case 3:
++                    api.GetSpellHelper().PrevShapeGroup(book.GetCurrentSpell());
++                    break;
++                case 4:
++                    api.GetSpellHelper().NextShapeGroup(book.GetCurrentSpell());
++                    break;
++                case 5:
++                    api.OpenMagicAltarGui(Game1.player);
++                    break;
++                case 6:
++                    aimingLocation = aimingLocation == null ? Game1.currentLocation : null;
++                    return;
++            }
++            aimingLocation = null;
++        }
++
++        private void CastAt(Vector2 screenPosition)
++        {
++            aimingLocation = null;
++            WorldTarget = screenPosition / Game1.options.zoomLevel + new Vector2(Game1.viewport.X, Game1.viewport.Y);
++            try
++            {
++                var spellHelper = mod.arsVeneficiAPILoader.GetAPI().GetSpellHelper();
++                spellHelper.CastSpell(Game1.player, mod.Config.controllerKeyBinds.modKeyBinds);
++            }
++            finally
++            {
++                WorldTarget = null;
++            }
++        }
++    }
++}
+diff --git a/Ars Venefici/Framework/GUI/Menus/MagicAltarMenu.cs b/Ars Venefici/Framework/GUI/Menus/MagicAltarMenu.cs
+index ea2ed6c..06764e4 100644
+--- a/Ars Venefici/Framework/GUI/Menus/MagicAltarMenu.cs
++++ b/Ars Venefici/Framework/GUI/Menus/MagicAltarMenu.cs
+@@ -5,7 +5,6 @@ using ArsVenefici.Framework.Skill;
+ using ArsVenefici.Framework.Spells;
+ using ArsVenefici.Framework.Spells.Registry;
+ using ArsVenefici.Framework.Util;
+-using Force.DeepCloner;
+ using Microsoft.Xna.Framework;
+ using Microsoft.Xna.Framework.Graphics;
+ using Microsoft.Xna.Framework.Input;
+diff --git a/Ars Venefici/Framework/GUI/Menus/SpellBookMenu.cs b/Ars Venefici/Framework/GUI/Menus/SpellBookMenu.cs
+index 45774e9..29c2036 100644
+--- a/Ars Venefici/Framework/GUI/Menus/SpellBookMenu.cs
++++ b/Ars Venefici/Framework/GUI/Menus/SpellBookMenu.cs
+@@ -585,6 +585,19 @@ namespace ArsVenefici.Framework.GUI.Menus
+             if (spellBook == null)
+                 return;
+
++            if (Constants.TargetPlatform == GamePlatform.Android)
++            {
++                foreach (TextBox field in new[] { nameBox, searchBox })
++                {
++                    if (new Rectangle(field.X, field.Y, field.Width, field.Height).Contains(x, y))
++                    {
++                        Game1.showTextEntry(field);
++                        return;
++                    }
++                }
++                performHoverAction(x, y);
++            }
++
+             if (hoveredPart == null)
+             {
+                 base.receiveLeftClick(x, y, playSound);
+diff --git a/Ars Venefici/Framework/Spells/Shape/Projectile.cs b/Ars Venefici/Framework/Spells/Shape/Projectile.cs
+index 1a3440a..20641e5 100644
+--- a/Ars Venefici/Framework/Spells/Shape/Projectile.cs
++++ b/Ars Venefici/Framework/Spells/Shape/Projectile.cs
+@@ -58,7 +58,8 @@ namespace ArsVenefici.Framework.Spells.Shape
+                 var helper = modEntry.arsVeneficiAPILoader.GetAPI().GetSpellHelper();
+                 //HitResult hitResult = helper.traceProjectile(modEntry, caster, level, helper.GetModifiedStat(10.5f, new SpellPartStats(SpellPartStatType.RANGE), modifiers, spell, caster, hit, index), true, helper.GetModifiedStat(0, new SpellPartStats(SpellPartStatType.TARGET_NON_SOLID), modifiers, spell, caster, hit, index) > 0);
+
+-                Vector2 toLocation = new Vector2(Game1.getMouseX() + Game1.viewport.X, Game1.getMouseY() + Game1.viewport.Y);
++                Vector2 toLocation = Events.TouchSpellControls.WorldTarget ??
++                    new Vector2(Game1.getMouseX() + Game1.viewport.X, Game1.getMouseY() + Game1.viewport.Y);
+                 float dir = (float)-Math.Atan2(character.getStandingPosition().Y - toLocation.Y, toLocation.X - character.getStandingPosition().X);
+
+                 //var projectile = new SpellProjectile(modEntry, caster);
+diff --git a/Ars Venefici/Framework/Spells/SpellHelper.cs b/Ars Venefici/Framework/Spells/SpellHelper.cs
+index becaa54..54a45a3 100644
+--- a/Ars Venefici/Framework/Spells/SpellHelper.cs
++++ b/Ars Venefici/Framework/Spells/SpellHelper.cs
+@@ -109,7 +109,9 @@ namespace ArsVenefici.Framework.Spells
+         public HitResult Trace(ModEntry modEntry, Character entity, GameLocation level, double range, bool entities, bool mouseCursor)
+         {
+
+-            Vector2 mouseTilePos = Utils.AbsolutePosToTilePos(Utility.clampToTile(new Vector2(Game1.getMouseX() + Game1.viewport.X, Game1.getMouseY() + Game1.viewport.Y)));
++            Vector2 targetPosition = Events.TouchSpellControls.WorldTarget ??
++                new Vector2(Game1.getMouseX() + Game1.viewport.X, Game1.getMouseY() + Game1.viewport.Y);
++            Vector2 mouseTilePos = Utils.AbsolutePosToTilePos(Utility.clampToTile(targetPosition));
+             Vector2 playerToolTile = Utils.AbsolutePosToTilePos(Utility.clampToTile(entity.GetToolLocation(true)));
+
+             Vector2 fromTileVec;
+diff --git a/Ars Venefici/ModConfig.cs b/Ars Venefici/ModConfig.cs
+index 67e5c32..19962c5 100644
+--- a/Ars Venefici/ModConfig.cs
++++ b/Ars Venefici/ModConfig.cs
+@@ -11,6 +11,8 @@ namespace ArsVenefici
+ {
+     public class ModConfig
+     {
++        public bool EnableTouchControls { get; set; } = true;
++
+         public class ModKeyBinds
+         {
+             /// <summary>A list of keybinds to open the spell book.</summary>
+diff --git a/Ars Venefici/ModEntry.cs b/Ars Venefici/ModEntry.cs
+index 67f2489..2671962 100644
+--- a/Ars Venefici/ModEntry.cs
++++ b/Ars Venefici/ModEntry.cs
+@@ -192,6 +192,13 @@ namespace ArsVenefici
+
+             helper.Events.Display.RenderingHud += displayEvents.OnRenderingHud;
+             helper.Events.Display.RenderedHud += displayEvents.OnRenderedHud;
++            if (Constants.TargetPlatform == GamePlatform.Android)
++            {
++                var touchControls = new TouchSpellControls(this);
++                helper.Events.GameLoop.UpdateTicked += touchControls.Update;
++                helper.Events.Display.RenderedHud += touchControls.Draw;
++            }
++
+             helper.Events.Display.MenuChanged += displayEvents.OnMenuChanged;
+             helper.Events.Display.RenderedWorld += displayEvents.OnRenderedWorld;
+
+diff --git a/Ars Venefici/manifest.json b/Ars Venefici/manifest.json
+index 85d257d..904af71 100644
+--- a/Ars Venefici/manifest.json
++++ b/Ars Venefici/manifest.json
+@@ -1,7 +1,7 @@
+ ﻿{
+     "Name": "Ars Venefici",
+     "Author": "HeyImAmethyst",
+-    "Version": "1.15.0",
++    "Version": "1.15.0-android.experimental.1",
+     "Description": "This mod adds magic to Stardew Valley.",
+     "UniqueID": "HeyImAmethyst.ArsVenefici",
+     "EntryDll": "ArsVenefici.dll",
+@@ -12,11 +12,11 @@
+             "MinimumVersion": "1.21.2",
+             "isRequired": true
+         },
+-        //{
+-        //    "UniqueID": "moonslime.ManaBarAPI",
+-        //    "MinimumVersion": "1.6.0",
+-        //    "isRequired": true
+-        //},
++        {
++            "UniqueID": "moonslime.ManaBarAPI",
++            "MinimumVersion": "1.6.0",
++            "isRequired": true
++        },
+         {
+             "UniqueID": "Pathoschild.ContentPatcher",
+             "MinimumVersion": "2.2.0",
