@@ -1,0 +1,115 @@
+--- a/WizardryManaBar/Core/Utilities.cs
++++ b/WizardryManaBar/Core/Utilities.cs
+@@ -74,6 +74,6 @@
+         /// <param name="amt">The number of mana points to add.</param>
+         public static void AddMana(this Farmer player, int amt)
+         {
+-            int mana = player.GetCurrentMana() + amt;
+-            int amount = Math.Clamp(mana, 0, player.GetMaxMana());
++            long mana = (long)player.GetCurrentMana() + amt;
++            int amount = (int)Math.Clamp(mana, 0, player.GetMaxMana());
+             Utilities.SetCurrentMana(player, amount);
+@@ -108,6 +108,12 @@
+                 Utilities.SetCurrentMana(player, maxMana);
+         }
+
++        internal static void AddToMaxMana(this Farmer player, int amount)
++        {
++            long mana = (long)player.GetMaxMana() + amount;
++            player.SetMaxMana((int)Math.Clamp(mana, 0, int.MaxValue));
++        }
++
+         /// <summary>Set's the player's mana to their current max.</summary>
+         /// <param name="player">The player to check.</param>
+         public static void SetManaToMax(this Farmer player)
+--- a/WizardryManaBar/Core/MagicAPI.cs
++++ b/WizardryManaBar/Core/MagicAPI.cs
+@@ -40,7 +40,7 @@
+
+         public void AddToMaxMana(Farmer farmer, int maxManaToAdd)
+         {
+-            farmer.SetMaxMana(farmer.GetMaxMana() + maxManaToAdd);
++            farmer.AddToMaxMana(maxManaToAdd);
+         }
+
+         public void SetManaToMax(Farmer farmer)
+--- a/WizardryManaBar/Core/ModEntry.cs
++++ b/WizardryManaBar/Core/ModEntry.cs
+@@ -107,10 +107,10 @@
+             // PLAYER_CURRENT_MANA_GREATER_THAN_VALUE
+             GameStateQuery.Register("PLAYER_CURRENT_MANA_GREATER_THAN_VALUE", (query, ctx) =>
+             {
+-                if (!TryParseString(query[1], out string player, out string playerError, "player"))
+-                    return GameStateQuery.Helpers.ErrorResult(query, playerError);
+-
+-                if (!TryParseInt(query[2], out int value, out string valueError, "value"))
++                if (!TryParseString(query.ElementAtOrDefault(1), out string player, out string playerError, "player"))
++                    return GameStateQuery.Helpers.ErrorResult(query, playerError);
++
++                if (!TryParseInt(query.ElementAtOrDefault(2), out int value, out string valueError, "value"))
+                     return GameStateQuery.Helpers.ErrorResult(query, valueError);
+
+                 return GameStateQuery.Helpers.WithPlayer(ctx.Player, player,
+@@ -120,10 +120,10 @@
+             // PLAYER_CURRENT_MANA_LESS_THAN_VALUE
+             GameStateQuery.Register("PLAYER_CURRENT_MANA_LESS_THAN_VALUE", (query, ctx) =>
+             {
+-                if (!TryParseString(query[1], out string player, out string playerError, "player"))
+-                    return GameStateQuery.Helpers.ErrorResult(query, playerError);
+-
+-                if (!TryParseInt(query[2], out int value, out string valueError, "value"))
++                if (!TryParseString(query.ElementAtOrDefault(1), out string player, out string playerError, "player"))
++                    return GameStateQuery.Helpers.ErrorResult(query, playerError);
++
++                if (!TryParseInt(query.ElementAtOrDefault(2), out int value, out string valueError, "value"))
+                     return GameStateQuery.Helpers.ErrorResult(query, valueError);
+
+                 return GameStateQuery.Helpers.WithPlayer(ctx.Player, player,
+@@ -133,14 +133,14 @@
+             // PLAYER_MANA
+             GameStateQuery.Register("PLAYER_MANA", (query, ctx) =>
+             {
+-                if (!TryParseString(query[1], out string player, out string playerError, "player"))
+-                    return GameStateQuery.Helpers.ErrorResult(query, playerError);
+-
+-                if (!TryParseInt(query[2], out int min, out string minError, "minValue"))
++                if (!TryParseString(query.ElementAtOrDefault(1), out string player, out string playerError, "player"))
++                    return GameStateQuery.Helpers.ErrorResult(query, playerError);
++
++                if (!TryParseInt(query.ElementAtOrDefault(2), out int min, out string minError, "minValue"))
+                     return GameStateQuery.Helpers.ErrorResult(query, minError);
+
+                 int max = int.MaxValue;
+-                if (int.TryParse(query[3], out int parsedMax))
++                if (int.TryParse(query.ElementAtOrDefault(3), out int parsedMax))
+                     max = parsedMax;
+
+                 return GameStateQuery.Helpers.WithPlayer(ctx.Player, player,
+@@ -154,14 +154,14 @@
+             // PLAYER_MAX_MANA
+             GameStateQuery.Register("PLAYER_MAX_MANA", (query, ctx) =>
+             {
+-                if (!TryParseString(query[1], out string player, out string playerError, "player"))
+-                    return GameStateQuery.Helpers.ErrorResult(query, playerError);
+-
+-                if (!TryParseInt(query[2], out int min, out string minError, "minValue"))
++                if (!TryParseString(query.ElementAtOrDefault(1), out string player, out string playerError, "player"))
++                    return GameStateQuery.Helpers.ErrorResult(query, playerError);
++
++                if (!TryParseInt(query.ElementAtOrDefault(2), out int min, out string minError, "minValue"))
+                     return GameStateQuery.Helpers.ErrorResult(query, minError);
+
+                 int max = int.MaxValue;
+-                if (int.TryParse(query[3], out int parsedMax))
++                if (int.TryParse(query.ElementAtOrDefault(3), out int parsedMax))
+                     max = parsedMax;
+
+                 return GameStateQuery.Helpers.WithPlayer(ctx.Player, player,
+@@ -195,6 +195,6 @@
+             if (!ArgUtility.TryGetInt(args, 1, out int points, out error, "int points"))
+                 return false;
+
+-            Game1.player.SetMaxMana(Game1.player.GetMaxMana() + points);
++            Game1.player.AddToMaxMana(points);
+             return true;
+         }
