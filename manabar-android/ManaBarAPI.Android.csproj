@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>ManaBarAPI</AssemblyName>
+    <Version>1.8.0</Version>
+    <DebugType>none</DebugType>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
+    <PathMap>$(ManaSourceRoot)=/_/upstream,$(MSBuildProjectDirectory)=/_/android</PathMap>
+    <ContinuousIntegrationBuild>true</ContinuousIntegrationBuild>
+  </PropertyGroup>
+  <Import Project="$(ManaSourceRoot)/MoonShared/MoonShared.projitems" Label="Shared" />
+  <Import Project="$(ManaSourceRoot)/MoonSharedSpaceCore/MoonSharedSpaceCore.projitems" Label="Shared" />
+  <ItemGroup>
+    <Compile Include="$(ManaSourceRoot)/WizardryManaBar/Core/**/*.cs" />
+    <AssemblyAttribute Include="System.Runtime.Versioning.SupportedOSPlatformAttribute">
+      <_Parameter1>android21.0</_Parameter1>
+    </AssemblyAttribute>
+    <Reference Include="$(AndroidReferences)/0Harmony.dll" Private="false" />
+    <Reference Include="$(AndroidReferences)/MonoGame.Framework.dll" Private="false" />
+    <Reference Include="$(AndroidReferences)/SMAPI.Toolkit.CoreInterfaces.dll" Private="false" />
+    <Reference Include="$(AndroidReferences)/StardewModdingAPI.dll" Private="false" />
+    <Reference Include="$(AndroidReferences)/StardewValley.GameData.dll" Private="false" />
+    <Reference Include="$(AndroidReferences)/StardewValley.dll" Private="false" />
+    <Reference Include="$(AndroidReferences)/xTile.dll" Private="false" />
+    <Reference Include="$(SpaceCoreBuildReference)" Private="false" />
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.4" ExcludeAssets="runtime" />
+    <PackageReference Include="DeepCloner" Version="0.10.4" />
+  </ItemGroup>
+</Project>
